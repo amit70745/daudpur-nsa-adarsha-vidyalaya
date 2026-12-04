@@ -12,6 +12,111 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <!-- Three.js for Interactive 3D Campus Showcase -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Firebase SDK (App, Analytics, Auth & Firestore Real-Time Sync) -->
+  <script type="module">
+    // Import the functions you need from the SDKs you need
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // Your web app's Firebase configuration
+    const firebaseConfig = {
+      apiKey: "AIzaSyDY0JFMMLSrOwBuGevlVsTonGASUuBnHto",
+      authDomain: "school-management-smart-portal.firebaseapp.com",
+      projectId: "school-management-smart-portal",
+      storageBucket: "school-management-smart-portal.firebasestorage.app",
+      messagingSenderId: "281177183202",
+      appId: "1:281177183202:web:7f032156c4be97bd299fbb",
+      measurementId: "G-3LRN3R7MLK"
+    };
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    let analytics = null;
+    try { analytics = getAnalytics(app); } catch (_) {}
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'school-management-smart-portal';
+    const stateDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'erp_state', 'master');
+
+    let cloudUser = null;
+    let isApplyingRemoteSnapshot = false;
+
+    function updateCloudSyncBadge(label, isConnected) {
+      const badge = document.getElementById('firebase-cloud-status-pill');
+      if (!badge) return;
+      badge.textContent = label;
+      badge.className = isConnected
+        ? 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold'
+        : 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-extrabold';
+    }
+
+    async function initFirebaseCloudSync() {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        cloudUser = auth.currentUser;
+        if (!cloudUser) return;
+        updateCloudSyncBadge('Cloud Live ✓', true);
+
+        onSnapshot(
+          stateDocRef,
+          (snap) => {
+            updateCloudSyncBadge('Cloud Live ✓', true);
+            if (!snap.exists()) {
+              if (window.erp) pushStateToCloud(window.erp);
+              return;
+            }
+            const data = snap.data();
+            if (data && data.payload && typeof window.applyRemoteERPState === 'function') {
+              isApplyingRemoteSnapshot = true;
+              try {
+                window.applyRemoteERPState(JSON.parse(data.payload));
+              } finally {
+                isApplyingRemoteSnapshot = false;
+              }
+            }
+          },
+          (err) => {
+            console.warn('Firestore sync listener warning:', err);
+            updateCloudSyncBadge('Offline Mode', false);
+          }
+        );
+      } catch (err) {
+        console.warn('Firebase initialization warning:', err);
+        updateCloudSyncBadge('Local Mode', false);
+      }
+    }
+
+    async function pushStateToCloud(stateObj) {
+      if (!cloudUser || isApplyingRemoteSnapshot) return;
+      try {
+        const clone = { ...stateObj };
+        delete clone.isAuthenticated;
+        await setDoc(stateDocRef, {
+          payload: JSON.stringify(clone),
+          updatedAt: new Date().toISOString()
+        });
+        updateCloudSyncBadge('Cloud Synced ✓', true);
+      } catch (err) {
+        console.warn('Firestore save warning:', err);
+      }
+    }
+
+    window.__firebaseCloudSync = {
+      app,
+      analytics,
+      auth,
+      db,
+      pushStateToCloud
+    };
+
+    initFirebaseCloudSync();
+  </script>
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -602,22 +707,18 @@
         <!-- Parent / Student Login Form -->
         <form id="login-form-parent" onsubmit="handleParentLogin(event)" class="space-y-3.5">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Student ID, Roll No. or Parent Phone *</label>
-            <input type="text" id="login-parent-id" required placeholder="e.g., STU-101 or 101"
+            <label class="block text-xs font-bold text-slate-700 mb-1">Student ID *</label>
+            <input type="text" id="login-parent-id" required placeholder="Enter Student ID"
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Password *</label>
-            <input type="password" id="login-parent-pass" required placeholder="••••"
+            <input type="password" id="login-parent-pass" required placeholder="Enter Password"
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
           <button type="submit"
             class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md transition">
             Login as Parent / Student →
-          </button>
-          <button type="button" onclick="quickDemoLogin('parent')"
-            class="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition">
-            Quick Demo: Parent / Student (Aarav Roy)
           </button>
         </form>
 
@@ -625,21 +726,17 @@
         <form id="login-form-admin" onsubmit="handleAdminLogin(event)" class="hidden space-y-3.5">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Staff / Admin ID *</label>
-            <input type="text" id="login-admin-id" required placeholder="e.g., ADMIN-01"
+            <input type="text" id="login-admin-id" required placeholder="Enter Staff / Admin ID"
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Password / PIN *</label>
-            <input type="password" id="login-admin-pin" required placeholder="••••"
+            <input type="password" id="login-admin-pin" required placeholder="Enter Password / PIN"
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <button type="submit"
             class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-md transition">
             Login to Admin / Teacher ERP →
-          </button>
-          <button type="button" onclick="quickDemoLogin('admin')"
-            class="w-full py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition">
-            Quick Demo: Admin / Teacher (ADMIN-01)
           </button>
         </form>
       </div>
@@ -755,6 +852,9 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
+        <span id="firebase-cloud-status-pill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+          Cloud Live ✓
+        </span>
         <!-- Active Role Badge (Switcher hidden after login) -->
         <div id="active-role-pill" class="px-3 py-1.5 rounded-xl bg-gradient-to-b from-white to-slate-100 border border-slate-200 shadow-xs text-xs font-bold text-slate-700 flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -2991,6 +3091,7 @@
     // 2. RUNTIME STATE, STORAGE, NOTIFICATIONS & LOGIN/NAVIGATION CONTROLLERS
     // =========================================================================
     let erp = loadERPState();
+    window.erp = erp;
     let activeFeeStudentId = erp.students[0] ? erp.students[0].id : 'STU-101';
     let activeReportRoll = erp.students[0] ? erp.students[0].roll : '101';
     let activeExamType = 'Annual Term Examination 2026';
@@ -3023,6 +3124,7 @@
     }
 
     function saveERPState() {
+      window.erp = erp;
       try {
         localStorage.setItem(ERP_STORAGE_KEY, JSON.stringify(erp));
       } catch (err) {
@@ -3045,17 +3147,49 @@
           notify('Browser storage full — please use smaller images or remove unused banners.', 'alert');
         }
       }
+      if (window.__firebaseCloudSync && typeof window.__firebaseCloudSync.pushStateToCloud === 'function') {
+        window.__firebaseCloudSync.pushStateToCloud(erp);
+      }
       if (typeof refreshExecutiveMetrics === 'function') refreshExecutiveMetrics();
     }
 
-    // Automatically optimize & resize images before saving so localStorage never overflows
+    window.applyRemoteERPState = function (remoteData) {
+      if (!remoteData || typeof remoteData !== 'object') return;
+      const keepAuth = erp.isAuthenticated;
+      const keepRole = erp.role;
+      erp = {
+        ...JSON.parse(JSON.stringify(INITIAL_ERP_STATE)),
+        ...remoteData,
+        isAuthenticated: keepAuth,
+        role: keepRole,
+        branding: { ...INITIAL_ERP_STATE.branding, ...(remoteData.branding || {}) },
+        media: { ...DEFAULT_MEDIA_IMAGES, ...(remoteData.media || {}) },
+        adminCredentials: { ...INITIAL_ERP_STATE.adminCredentials, ...(remoteData.adminCredentials || {}) },
+        admissionSchedule: { ...INITIAL_ERP_STATE.admissionSchedule, ...(remoteData.admissionSchedule || {}) }
+      };
+      window.erp = erp;
+      try {
+        localStorage.setItem(ERP_STORAGE_KEY, JSON.stringify(erp));
+      } catch (_) {}
+      applyBrandingUI();
+      renderPublicSchoolWebsite();
+      refreshExecutiveMetrics();
+      if (erp.isAuthenticated) {
+        applyRoleUI();
+        if (erp.role === 'parent') renderParentHome();
+      }
+    };
+
     function readAndOptimizeFile(file, maxDim = 960, quality = 0.78) {
-      return new Promise(resolve => {
-        if (!file) { resolve(''); return; }
+      return new Promise((resolve) => {
+        if (!file) {
+          resolve('');
+          return;
+        }
         const reader = new FileReader();
         reader.onerror = () => resolve('');
         reader.onload = () => {
-          const dataUrl = reader.result;
+          const dataUrl = reader.result || '';
           if (!file.type || !file.type.startsWith('image/')) {
             resolve(dataUrl);
             return;
@@ -3064,19 +3198,25 @@
           img.onerror = () => resolve(dataUrl);
           img.onload = () => {
             try {
-              let w = img.width;
-              let h = img.height;
+              let w = img.width || maxDim;
+              let h = img.height || maxDim;
               if (w > maxDim || h > maxDim) {
-                if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
-                else { w = Math.round((w * maxDim) / h); h = maxDim; }
+                if (w >= h) {
+                  h = Math.round((h * maxDim) / w);
+                  w = maxDim;
+                } else {
+                  w = Math.round((w * maxDim) / h);
+                  h = maxDim;
+                }
               }
               const canvas = document.createElement('canvas');
               canvas.width = w;
               canvas.height = h;
               const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
               ctx.drawImage(img, 0, 0, w, h);
-              const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-              resolve(canvas.toDataURL(outType, quality));
+              resolve(canvas.toDataURL('image/jpeg', quality));
             } catch (_) {
               resolve(dataUrl);
             }
@@ -4249,14 +4389,14 @@
       const pass = (document.getElementById('login-parent-pass')?.value || '').trim();
       const stu = (erp.students || []).find(s =>
         s.verificationStatus === 'Verified' &&
-        (String(s.id).toLowerCase() === query || String(s.roll).toLowerCase() === query || String(s.phone).includes(query))
+        String(s.id).toLowerCase() === query
       );
       if (!stu) {
-        notify('Verified Student ID / Roll No. not found.', 'alert');
+        notify('Verified Student ID not found.', 'alert');
         return;
       }
       if ((stu.password || '1234') !== pass) {
-        notify('Incorrect password. Default demo password is 1234.', 'alert');
+        notify('Incorrect password. Please try again.', 'alert');
         return;
       }
       enterAuthenticatedPortal('parent', stu);
